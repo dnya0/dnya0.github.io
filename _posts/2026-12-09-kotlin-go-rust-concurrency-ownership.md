@@ -117,7 +117,7 @@ defer file.Close()
 
 Go의 GC는 애플리케이션과 동시에 많은 작업을 수행하고, 일부 단계에서 실행을 잠시 멈춘다. 정지 시간이 짧아도 높은 할당률에서는 GC에 쓰는 CPU와 처리량이 문제가 될 수 있다. JVM에서는 G1, ZGC 등 워크로드에 따라 선택할 수 있는 수집기가 있다. 어느 쪽이 빠른지는 요청 패턴과 힙 크기에 따라 달라지므로, 지연 시간이 중요하다면 할당률과 CPU 사용량, p99를 같이 보는 편이 낫다. [Go GC 가이드](https://go.dev/doc/gc-guide) · [Oracle JVM GC 가이드](https://docs.oracle.com/en/java/javase/25/gctuning/available-collectors.html)
 
-Go에서 파일을 열면 그 자리에서 `defer file.Close()`를 적는다. Rust에서 파일을 열면 파일을 소유한 값이 드롭될 때 닫힌다. 파일은 두 언어에서 모두 정리해야 하는데, Go 코드에는 닫는 호출이 있고 Rust 코드에서는 파일을 누가 소유하는지 따라가면 닫히는 지점을 알 수 있다. [Go의 File.Close](https://pkg.go.dev/os#File.Close) · [Rust의 File](https://doc.rust-lang.org/std/fs/struct.File.html)
+Go에서 파일을 열면 그 자리에서 `defer file.Close()`를 적는다. Rust에서 파일을 열면 파일을 소유한 값이 드롭될 때 닫힌다. [Go의 File.Close](https://pkg.go.dev/os#File.Close) · [Rust의 File](https://doc.rust-lang.org/std/fs/struct.File.html)
 
 <br>
 
@@ -237,9 +237,13 @@ fn get_at<T>(items: &[T], index: usize) -> Option<&T> {
 
 ### Chrome Canvas에서도 메모리 수명 문제가 있었다
 
-Chrome에서 `use-after-free`가 발견됐다고 해서 처음 든 질문은 “Chrome은 자바로 만든 거 아닌가?”였다. Android용 Chrome은 Java와 네이티브 코드를 함께 쓴다. 웹페이지에서 JavaScript로 Canvas API를 호출하면 실제 그리기 요청은 Blink의 C++ 구현이 처리한다. `use-after-free`는 이미 해제된 메모리에 다시 접근하는 버그다. [Chromium의 Android JNI 문서](https://chromium.googlesource.com/playground/chromium-org-site/+/refs/heads/main/developers/design-documents/android-jni.md) · [Blink Canvas 소스](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/html/canvas)
+Chrome은 자바로 만든 거 아닌가? 그런데 왜 메모리 해제 문제가 생겼을까?
+
+Android용 Chrome은 Java와 네이티브 코드를 함께 쓴다. 웹페이지에서 JavaScript로 Canvas API를 호출하면 실제 그리기 요청은 Blink의 C++ 구현이 처리한다. `use-after-free`는 이미 해제된 메모리에 다시 접근하는 버그다. [Chromium의 Android JNI 문서](https://chromium.googlesource.com/playground/chromium-org-site/+/refs/heads/main/developers/design-documents/android-jni.md) · [Blink Canvas 소스](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/html/canvas)
 
 Google은 이 버그를 `CVE-2026-141683`으로 공개했다. 조작된 웹페이지를 열면 Chrome 샌드박스 안에서 임의 코드가 실행될 수 있었고, 데스크톱 Chrome `158.0.8127.107`부터 수정 사항이 반영됐다. [CVE 상세](https://cve.now/CVE-2026-141683) · [Chrome 보안 공지](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html)
+
+그런데 객체를 해제했는데 어떻게 그 포인터를 계속 쓸 수 있을까? 가령 나중에 실행할 그리기 작업이 객체의 주소를 복사해 뒀다고 하자. 작업이 실행되기 전에 화면이 닫혀 객체가 해제돼도, 예약된 작업이 저장해 둔 주소는 그대로다. 소유자 쪽 포인터를 `nullptr`로 바꿔도 바뀌는 건 그 변수 하나뿐이다. 이렇게 가리키던 객체가 사라진 포인터를 *댕글링 포인터*라고 한다. 뒤늦게 실행된 작업이 그 주소로 객체를 읽으면 `use-after-free`다. Chrome 공개 공지에는 어떤 객체가 먼저 해제됐는지 나오지 않는다.
 
 안전한 Rust에서는 빌린 값이 정리된 뒤에 그 참조를 쓰는 코드를 컴파일러가 거부한다. 앞의 `get_unchecked`에서 인덱스가 범위 안에 있음을 확인했듯이, raw pointer를 `unsafe`로 역참조할 때는 대상 메모리가 여전히 유효한지 코드 작성자가 확인해야 한다. [Rust의 참조와 빌림](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#dangling-references) · [Unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
 
