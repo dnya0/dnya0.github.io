@@ -233,20 +233,24 @@ fn get_at<T>(items: &[T], index: usize) -> Option<&T> {
 }
 ```
 
-호출자는 일반 함수인 `get_at`을 안전하게 쓸 수 있다. 함수 내부에서 범위를 검사하기 때문이다. 이 예제는 표준 라이브러리의 `items.get(index)`와 같은 결과를 내고, 두 문법이 안전 조건을 어디에 두는지 보여준다. `get_unchecked`를 직접 호출한다면 범위를 벗어난 인덱스는 반환값을 사용하지 않아도 미정의 동작이다. [슬라이스의 get_unchecked](https://doc.rust-lang.org/std/primitive.slice.html#method.get_unchecked)
+`get_at`은 `items.get(index)`처럼 범위를 벗어나면 `None`을 돌려준다. `get_unchecked`를 직접 호출할 때는 호출자가 범위를 보장해야 한다. 인덱스가 범위를 벗어나면 반환값을 쓰기 전부터 미정의 동작이다. [슬라이스의 get_unchecked](https://doc.rust-lang.org/std/primitive.slice.html#method.get_unchecked)
+
+### Chrome Canvas에서도 메모리 수명 문제가 있었다
+
+Chrome에서 `use-after-free`가 발견됐다고 해서 처음 든 질문은 “Chrome은 자바로 만든 거 아닌가?”였다. Android용 Chrome은 Java와 네이티브 코드를 함께 쓴다. 웹페이지에서 JavaScript로 Canvas API를 호출하면 실제 그리기 요청은 Blink의 C++ 구현이 처리한다. `use-after-free`는 이미 해제된 메모리에 다시 접근하는 버그다. [Chromium의 Android JNI 문서](https://chromium.googlesource.com/playground/chromium-org-site/+/refs/heads/main/developers/design-documents/android-jni.md) · [Blink Canvas 소스](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/html/canvas)
+
+Google은 이 버그를 `CVE-2026-141683`으로 공개했다. 조작된 웹페이지를 열면 Chrome 샌드박스 안에서 임의 코드가 실행될 수 있었고, 데스크톱 Chrome `158.0.8127.107`부터 수정 사항이 반영됐다. [CVE 상세](https://cve.now/CVE-2026-141683) · [Chrome 보안 공지](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html)
+
+안전한 Rust에서는 빌린 값이 정리된 뒤에 그 참조를 쓰는 코드를 컴파일러가 거부한다. 앞의 `get_unchecked`에서 인덱스가 범위 안에 있음을 확인했듯이, raw pointer를 `unsafe`로 역참조할 때는 대상 메모리가 여전히 유효한지 코드 작성자가 확인해야 한다. [Rust의 참조와 빌림](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#dangling-references) · [Unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
 
 <br>
 
 ## 6. Anneal은 이 안전 조건을 어떻게 확인할까?
 
-Google의 Anneal README는 `unchecked_div_exact`를 예로 든다. 두 인자가 모두 `usize`여도 안전하게 호출하려면 **분모가 0이 아니고 나누어떨어져야 한다**. 이 조건을 명세에 적으면 Anneal은 Rust 컴파일러의 중간 표현인 MIR을 바탕으로 증명해야 할 조건을 만들고, Lean 4 커널이 증명을 검사한다. 테스트가 준비한 입력의 결과를 확인한다면, 증명은 모델과 명세의 가정 아래 해당 호출에 도달하는 모든 경우를 다룬다. [Anneal README의 나눗셈 예제](https://github.com/google/anneal#why-safe-rust-is-not-enough-for-unsafe-code)
+Anneal README의 예제는 `unchecked_div_exact`다. 두 인자가 모두 `usize`여도 안전하게 호출하려면 **분모가 0이 아니고 나누어떨어져야 한다**. `// SAFETY: 분모는 0이 아니고 나누어떨어진다`라고 적으면, 코드를 읽는 사람이 앞의 연산이 그 조건을 보장하는지 확인한다. Anneal에서는 같은 조건을 명세에 적는다. Rust 컴파일러의 중간 표현인 MIR을 바탕으로, 모델과 명세의 가정 아래 이 호출에 도달하는 모든 경우에 조건이 성립한다는 증명을 Lean 4 커널이 검사한다. [Anneal README의 나눗셈 예제](https://github.com/google/anneal#why-safe-rust-is-not-enough-for-unsafe-code)
 
-정형 검증이라고 해도 증명하는 대상은 프로젝트마다 다르다. RustBelt는 **Rust의 일부를 모델링한 언어에서** 안전성 규칙이 성립함을 증명했다. CompCert는 지원하는 C 프로그램을 컴파일할 때 **프로그램의 동작이 보존되는지**를 다룬다. Anneal은 **검증 대상 Rust 코드가 명시한 조건을 지키는지**를 다룬다. 증명할 성질과 모델을 정의하고 구현이 바뀔 때 증명도 유지해야 해서, 범위를 좁혀 적용하는 경우가 많다. [RustBelt](https://plv.mpi-sws.org/rustbelt/) · [CompCert의 의미 보존 정리](https://compcert.org/man/manual001.html) · [Anneal 검증 구조](https://github.com/google/anneal#how-anneal-earns-your-trust)
-
-### Claude Opus로만 만들었다는 이야기는?
-
-README에는 프로젝트의 대부분을 AI 에이전트가 생성했다고 적혀 있다. CI 스크립트와 테스트를 고친 커밋에는 `Agent-authored-by: Gemini` 표기도 있다. Claude Opus가 핵심 검증기를 얼마나 작성했는지는 공개 자료에서 확인하기 어려웠다. [Anneal README](https://github.com/google/anneal#how-anneal-earns-your-trust) · [Gemini 작성 표기가 있는 커밋](https://github.com/google/anneal/commit/ef794b772e19b0d0d8a0efd2d7295345f6a8a524)
+RustBelt는 Rust의 일부를 모델링한 언어의 안전성 규칙을 증명했고, CompCert는 지원하는 C 프로그램의 동작이 컴파일 후에도 보존되는지 증명한다. 위의 Anneal 예제에서 증명하는 대상은 특정 Rust 코드가 나눗셈의 안전 조건을 지키는지다. [RustBelt](https://plv.mpi-sws.org/rustbelt/) · [CompCert의 의미 보존 정리](https://compcert.org/man/manual001.html)
 
 Anneal의 알파 기본 프로필은 x86-64 Linux의 포인터 없는 스칼라 코드를 다룬다. 실험 프로필에서는 빌린 슬라이스와 raw pointer도 일부 다루지만 포인터 별칭 모델이 없다. README는 알파 검증 결과를 운영 환경의 안전성 보장으로 사용하지 말라고 안내한다. [Anneal 알파 안내](https://github.com/google/anneal#readme)
 
-나눗셈 예제로 돌아가면, `unsafe` 블록에 `// SAFETY: 분모는 0이 아니고 나누어떨어진다`라고 적을 수 있다. 그 주석을 읽는 사람은 앞의 코드가 두 조건을 보장하는지 확인해야 한다. Anneal에서는 같은 조건을 명세로 적고, 호출에 도달하는 모든 경우에 두 조건이 성립한다는 증명을 Lean이 검사한다. [Anneal README의 나눗셈 예제](https://github.com/google/anneal#why-safe-rust-is-not-enough-for-unsafe-code)
+> 덧붙임. Claude Opus로만 만들었다는 얘기도 있어서 찾아봤다. README에는 대부분을 AI 에이전트가 생성했다고 적혀 있고, CI 스크립트와 테스트를 수정한 커밋에는 `Agent-authored-by: Gemini` 표기가 있다. Claude Opus가 핵심 검증기를 얼마나 작성했는지는 공개 자료에서 확인하기 어려웠다. [Anneal README](https://github.com/google/anneal#how-anneal-earns-your-trust) · [Gemini 작성 표기가 있는 커밋](https://github.com/google/anneal/commit/ef794b772e19b0d0d8a0efd2d7295345f6a8a524)
