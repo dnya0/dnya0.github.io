@@ -454,14 +454,6 @@ flowchart LR
 
 ## 마무리
 
-MSA에서는 서비스가 작게 나뉘는 만큼 서비스 간 통신 문제가 커진다.
-처음에는 서비스 위치를 찾기 위해 Service Registry와 Service Discovery가 필요해진다.
-이후 retry, timeout, circuit breaker, mTLS, metric, tracing 같은 공통 기능이 늘어나면 Sidecar Proxy와 Service Mesh가 등장한다.
+서비스 주소를 찾는 일과 서비스 간 통신에 retry, timeout, mTLS를 적용하는 일은 필요한 기능이 다르다. 주소를 찾는 문제라면 Service Discovery부터 살펴보고, 여러 서비스에 같은 통신 정책을 적용해야 한다면 Mesh를 검토할 수 있겠다.
 
-하지만 Service Mesh는 만능 해결책이 아니다.
-Sidecar 기반 mesh는 강력하지만 resource overhead와 운영 복잡도를 가진다.
-그래서 최근에는 sidecarless service mesh처럼 mesh의 장점은 유지하면서 부담을 줄이려는 방식도 함께 등장하고 있다.
-
-결국 중요한 것은 도구 이름이 아니라 현재 시스템이 겪는 문제다.
-서비스 위치 관리가 문제인지, 장애 전파 차단이 문제인지, 보안 정책이 문제인지, 관찰 가능성이 문제인지 먼저 봐야 한다.
-그 문제를 기준으로 Service Discovery, Sidecar, Service Mesh, Sidecarless Mesh 중 적절한 수준의 구조를 선택하는 것이 좋다.
+Mesh를 도입하면 proxy의 리소스 사용량과 장애 원인을 확인하는 방법도 챙겨야 한다. Sidecarless 방식도 지원 기능과 운영 방식을 확인한 뒤 비교해봐야겠다.

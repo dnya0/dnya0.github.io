@@ -10,15 +10,11 @@ mermaid: false
 
 ## 🥑 들어가며
 
-Kotlin 코루틴을 알고 있으면 Go의 고루틴도 금방 익숙해질까? 처음에는 둘 다 가벼운 실행 단위를 만들고 채널로 값을 주고받는다는 점이 비슷해 보였다. 그런데 요청이 취소됐을 때 누가 자식 작업을 정리하는지 따라가 보니 차이가 드러났다.
-
-메모리 쪽에서도 비슷한 질문이 생겼다. Go는 함수 안에서 만든 값의 주소를 반환해도 되는데, Rust는 지역 변수의 참조를 반환하면 컴파일 에러가 난다. Rust의 슬라이스에서 원소를 꺼낼 때도 결과 타입에 `Option<&T>`처럼 참조가 보인다. Go의 고루틴에서 출발해서 이 `&`가 어떤 의미인지, 그리고 `unsafe`에서는 누가 안전성을 확인하는지까지 정리해봤다.
+Kotlin에서 `launch`로 작업을 시작하듯이 Go에서는 함수 앞에 `go`를 붙인다. 그러면 요청을 처리하던 함수가 먼저 끝났을 때 `go`로 띄운 작업은 누가 기다려줄까? Kotlin에서 익숙했던 `coroutineScope`를 떠올리니 이 부분이 먼저 궁금했다.
 
 <br>
 
 ## 1. 코루틴을 알면 고루틴을 이해하는 데 도움이 될까?
-
-채널로 작업을 연결하거나, 여러 실행 단위가 OS 스레드 위에서 스케줄링된다는 그림은 익숙하다. Kotlin의 `coroutineScope`와 Go의 `go`를 실제 호출부에 놓으면 작업이 끝나는 방식에 차이가 있다. [Kotlin 코루틴 기초](https://kotlinlang.org/docs/coroutines-basics.html) · [Go 명세의 go 문](https://go.dev/ref/spec#Go_statements)
 
 ```kotlin
 suspend fun loadUser() = coroutineScope {
@@ -28,9 +24,9 @@ suspend fun loadUser() = coroutineScope {
 }
 ```
 
-`coroutineScope`는 자식 작업이 끝날 때까지 기다린다. 호출한 코루틴이 취소되면 자식도 취소된다. 이 스코프에서 자식 하나가 일반 예외로 실패하면 형제 작업도 취소된다. 실제 취소는 협력적이다. 취소를 감지할 수 있는 중단 함수를 호출하거나, CPU 작업이라면 직접 취소 여부를 확인해야 한다. [Kotlin 취소와 타임아웃](https://kotlinlang.org/docs/cancellation-and-timeouts.html)
+`coroutineScope`는 자식 작업이 끝날 때까지 기다린다. 호출한 코루틴이 취소되면 자식도 취소된다. 이 스코프에서 자식 하나가 일반 예외로 실패하면 형제 작업도 취소된다. 실제 취소는 협력적이다. 취소를 감지할 수 있는 중단 함수를 호출하거나, CPU 작업이라면 직접 취소 여부를 확인해야 한다. [Kotlin 코루틴 기초](https://kotlinlang.org/docs/coroutines-basics.html) · [Kotlin 취소와 타임아웃](https://kotlinlang.org/docs/cancellation-and-timeouts.html)
 
-Go에서는 함수 호출 앞에 `go`를 붙이는 곳에서 새 고루틴이 생긴다. 아래 예제에서 `start`가 반환되어도 `doSomething`은 계속 실행될 수 있다.
+Go에서는 함수 호출 앞에 `go`를 붙이는 곳에서 새 고루틴이 생긴다. 아래 예제에서 `start`가 반환되어도 `doSomething`은 계속 실행될 수 있다. [Go 명세의 go 문](https://go.dev/ref/spec#Go_statements)
 
 ```go
 func start() {
@@ -121,7 +117,7 @@ defer file.Close()
 
 Go의 GC는 애플리케이션과 동시에 많은 작업을 수행하고, 일부 단계에서 실행을 잠시 멈춘다. 정지 시간이 짧아도 높은 할당률에서는 GC에 쓰는 CPU와 처리량이 문제가 될 수 있다. JVM에서는 G1, ZGC 등 워크로드에 따라 선택할 수 있는 수집기가 있다. 어느 쪽이 빠른지는 요청 패턴과 힙 크기에 따라 달라지므로, 지연 시간이 중요하다면 할당률과 CPU 사용량, p99를 같이 보는 편이 낫다. [Go GC 가이드](https://go.dev/doc/gc-guide) · [Oracle JVM GC 가이드](https://docs.oracle.com/en/java/javase/25/gctuning/available-collectors.html)
 
-Rust에서는 값이 정리되는 시점을 소유 관계에서 따라갈 수 있다. 추적형 GC가 개입하는 비용은 없고, 메모리 할당·해제와 소멸자 자체에는 비용이 들 수 있다. 따라서 저장소 엔진처럼 데이터 배치와 정리 시점이 중요한 경우에는 이 제어가 유용하다. API 서버나 컨트롤러처럼 작업을 동시에 실행하고 관리하는 코드에서는 Go 런타임이 주는 편의가 유용하다. [Rust 공식 책의 소유권 설명](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html)
+Go에서 파일을 열면 그 자리에서 `defer file.Close()`를 적는다. Rust에서 파일을 열면 파일을 소유한 값이 드롭될 때 닫힌다. 파일은 두 언어에서 모두 정리해야 하는데, Go 코드에는 닫는 호출이 있고 Rust 코드에서는 파일을 누가 소유하는지 따라가면 닫히는 지점을 알 수 있다. [Go의 File.Close](https://pkg.go.dev/os#File.Close) · [Rust의 File](https://doc.rust-lang.org/std/fs/struct.File.html)
 
 <br>
 
@@ -160,19 +156,36 @@ println!("{name}"); // hello!
 
 선언부의 `&str`과 `&mut String`은 **어떤 참조를 받는지** 나타낸다. 호출부의 `&name`과 `&mut name`은 **참조를 만드는 표현식**이다. `name.push('!')`처럼 메서드의 수신자에 대해서는 컴파일러가 필요에 따라 자동으로 빌려준다. `let mut name`이어도 읽기만 빌려줄 수 있다. 같은 데이터에 대해 여러 공유 빌림은 함께 사용할 수 있지만, 배타적으로 빌려 쓰는 동안 겹치는 다른 빌림은 사용할 수 없다. [Rust의 참조와 빌림](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html) · [메서드 호출 표현식](https://doc.rust-lang.org/reference/expressions/method-call-expr.html)
 
-### C의 포인터, Go의 포인터, Rust의 참조
+### Go에서 `return &a`는 왜 될까?
 
-세 언어 모두 `&value`와 `*p`가 나오지만, 참조 대상의 수명을 보장하는 방법이 다르다.
+C처럼 포인터를 쓰는 Go를 보다가 `return &a`에서 헷갈렸다. C에서 함수의 지역 변수 주소를 반환하면 함수가 끝나는 순간 그 변수가 사라진다. 반환된 포인터로 그 값을 읽는 건 미정의 동작이다.
 
-| 언어 | 지역 변수의 주소나 참조를 함수 밖에서 쓰려면 |
-| --- | --- |
-| C | 자동 저장 기간을 가진 지역 변수의 수명은 함수가 끝날 때 종료된다. 반환한 주소로 그 변수를 읽으면 미정의 동작이다. |
-| Go | 지역 변수의 주소를 반환할 수 있다. 컴파일러는 값이 함수 밖에서 쓰이는지를 고려해 저장 위치를 결정한다. |
-| Rust | 지역 변수에 대한 참조는 함수 밖으로 반환할 수 없다. 소유한 값을 반환하거나, 호출자가 넘긴 참조에서 유효한 참조를 빌려 반환할 수 있다. |
+```c
+int *number(void) {
+    int a = 10;
+    return &a;
+}
+```
 
-Go의 일반 포인터에서는 `p + 1` 같은 포인터 산술을 제공하지 않는다. Rust의 `&T`, `&mut T`에는 빌림과 수명 규칙이 적용된다. Rust에는 C FFI 등에 쓰는 raw pointer인 `*const T`, `*mut T`도 있다. raw pointer를 만드는 것과 그 주소의 값에 접근하는 것은 별개의 연산이다. 역참조에는 `unsafe`가 필요하다. [Go FAQ의 스택과 힙](https://go.dev/doc/faq#stack_or_heap) · [Go FAQ의 포인터 산술](https://go.dev/doc/faq#no_pointer_arithmetic) · [Unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
+Go에서는 같은 모양의 코드가 동작한다. 컴파일러가 `a`가 함수 밖에서도 쓰인다는 사실을 고려해서 저장 위치를 결정한다. 호출자는 반환받은 포인터를 역참조해 `10`을 읽을 수 있다. [Go FAQ의 스택과 힙](https://go.dev/doc/faq#stack_or_heap)
 
-`&&T`는 참조를 다시 빌린 타입이고 `*mut *mut T`는 raw pointer에 대한 raw pointer다. 소유 관계를 표현하는 타입으로는 단독 소유를 나타내는 `Box<T>`, 소유권을 공유하는 `Rc<T>`와 `Arc<T>`가 있다. 여러 스레드가 값을 공유하면서 수정해야 한다면 `Arc<Mutex<T>>`처럼 공유 소유와 접근 제어를 함께 표현할 수 있다. [Rust 스마트 포인터](https://doc.rust-lang.org/book/ch15-00-smart-pointers.html) · [공유 상태 동시성](https://doc.rust-lang.org/book/ch16-03-shared-state.html)
+```go
+func number() *int {
+    a := 10
+    return &a
+}
+```
+
+Rust에서는 함수 안에서 만든 값을 반환해서 호출자에게 소유권을 넘길 수 있다. 예를 들어 `String`을 반환하면 호출자가 그 문자열을 소유한다. 지역 변수의 `&String`을 반환하려고 하면 빌린 대상이 함수가 끝날 때 정리되므로 컴파일러가 거부한다. [Rust의 댕글링 참조 설명](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#dangling-references)
+
+```rust
+fn greeting() -> String {
+    let message = String::from("hello");
+    message
+}
+```
+
+문법만 보면 `&a`, `*p`를 쓰는 Go가 C처럼 보였다. 그런데 함수 밖에서 이 값을 계속 쓰려면 누가 수명을 책임지는지 따져 보니, Rust에서 하는 질문이 오히려 C를 공부할 때 했던 질문과 비슷했다. Rust에도 C FFI 등에서 쓰는 `*const T`, `*mut T`가 있다. raw pointer를 만들 수 있고, 그 주소의 값에 접근하는 역참조에는 `unsafe`가 필요하다. [Unsafe Rust](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
 
 <br>
 
@@ -230,6 +243,10 @@ Google의 Anneal README는 `unchecked_div_exact`를 예로 든다. 두 인자가
 
 정형 검증이라고 해도 증명하는 대상은 프로젝트마다 다르다. RustBelt는 **Rust의 일부를 모델링한 언어에서** 안전성 규칙이 성립함을 증명했다. CompCert는 지원하는 C 프로그램을 컴파일할 때 **프로그램의 동작이 보존되는지**를 다룬다. Anneal은 **검증 대상 Rust 코드가 명시한 조건을 지키는지**를 다룬다. 증명할 성질과 모델을 정의하고 구현이 바뀔 때 증명도 유지해야 해서, 범위를 좁혀 적용하는 경우가 많다. [RustBelt](https://plv.mpi-sws.org/rustbelt/) · [CompCert의 의미 보존 정리](https://compcert.org/man/manual001.html) · [Anneal 검증 구조](https://github.com/google/anneal#how-anneal-earns-your-trust)
 
-Anneal은 현재 알파다. 기본 프로필은 x86-64 Linux의 포인터 없는 스칼라 코드에 한정된다. 실험 프로필은 빌린 슬라이스와 raw pointer를 일부 다루지만 포인터 별칭 모델이 없다. 검증 결과는 명세, 모델, 전제의 정확성에 의존하며, README는 알파 결과를 운영 환경의 안전성 보장으로 사용하지 말라고 안내한다. [Anneal 알파 안내](https://github.com/google/anneal#readme)
+### Claude Opus로만 만들었다는 이야기는?
 
-README는 프로젝트의 대부분을 AI 에이전트가 생성했다고 밝힌다. 공개 커밋에는 CI 스크립트와 테스트 수정에 `Agent-authored-by: Gemini`라고 적힌 사례가 있다. Claude Opus가 핵심 검증기 구현에 얼마나 기여했는지는 공개 자료에서 확인하기 어려웠다. AI가 만든 증명을 Lean 커널이 검사한다는 설명은 프로젝트 코드의 저작 이력과 별개의 이야기다. [Anneal의 AI 작성 및 검증 설명](https://github.com/google/anneal#how-anneal-earns-your-trust) · [Gemini 작성 표기가 있는 커밋](https://github.com/google/anneal/commit/ef794b772e19b0d0d8a0efd2d7295345f6a8a524)
+README에는 프로젝트의 대부분을 AI 에이전트가 생성했다고 적혀 있다. CI 스크립트와 테스트를 고친 커밋에는 `Agent-authored-by: Gemini` 표기도 있다. Claude Opus가 핵심 검증기를 얼마나 작성했는지는 공개 자료에서 확인하기 어려웠다. [Anneal README](https://github.com/google/anneal#how-anneal-earns-your-trust) · [Gemini 작성 표기가 있는 커밋](https://github.com/google/anneal/commit/ef794b772e19b0d0d8a0efd2d7295345f6a8a524)
+
+Anneal의 알파 기본 프로필은 x86-64 Linux의 포인터 없는 스칼라 코드를 다룬다. 실험 프로필에서는 빌린 슬라이스와 raw pointer도 일부 다루지만 포인터 별칭 모델이 없다. README는 알파 검증 결과를 운영 환경의 안전성 보장으로 사용하지 말라고 안내한다. [Anneal 알파 안내](https://github.com/google/anneal#readme)
+
+나눗셈 예제로 돌아가면, `unsafe` 블록에 `// SAFETY: 분모는 0이 아니고 나누어떨어진다`라고 적을 수 있다. 그 주석을 읽는 사람은 앞의 코드가 두 조건을 보장하는지 확인해야 한다. Anneal에서는 같은 조건을 명세로 적고, 호출에 도달하는 모든 경우에 두 조건이 성립한다는 증명을 Lean이 검사한다. [Anneal README의 나눗셈 예제](https://github.com/google/anneal#why-safe-rust-is-not-enough-for-unsafe-code)
